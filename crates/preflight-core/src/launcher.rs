@@ -477,7 +477,7 @@ mod tests {
         std::fs::write(
             &stub,
             format!(
-                "param([Parameter(ValueFromRemainingArguments=$true)][string[]]$Rest)\r\n[IO.File]::WriteAllLines('{}', $Rest, [Text.Encoding]::UTF8)\r\n",
+                "\u{feff}param([Parameter(ValueFromRemainingArguments=$true)][string[]]$Rest)\r\n[IO.File]::WriteAllLines('{}', $Rest, [Text.Encoding]::UTF8)\r\n",
                 escape_ps_single_quoted(&out_file.to_string_lossy())
             ),
         )
