@@ -1,0 +1,24 @@
+# Build outputs
+/target/
+/bin/
+/dist/
+**/*.rs.bk
+*.pdb
+
+# Local demo recording workspace (contains unredacted raw captures & machine state)
+/demo-video/
+
+# Local runtime config / secrets / logs
+config.toml
+state.json
+.env
+.env.*
+*.log
+*.lnk
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

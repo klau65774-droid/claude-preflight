@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Claude 启动前安全卫士</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+            <path d="M14 2.5L23.5 6.3V13.6C23.5 19.6 19.4 24.4 14 26C8.6 24.4 4.5 19.6 4.5 13.6V6.3L14 2.5Z" stroke="#E07A5F" stroke-width="2" fill="#1C2434"/>
+            <path d="M9.5 14.3L12.6 17.4L18.8 10.8" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Claude 启动前安全卫士</h1>
+          <div class="brand-sub" id="mihomoHeaderMeta">Clash Verge / Mihomo 合规与路由守卫</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="segmented" role="group" aria-label="策略档位">
+          <button id="btnProfileStrict" class="seg-btn active" data-profile="strict" title="受限地区与泄漏硬拦截；出口漂移或机房 IP 需手动确认">
+            严格分层
+          </button>
+          <button id="btnProfileParanoid" class="seg-btn" data-profile="paranoid" title="仅允许白名单国家与节点，要求高纯净度，硬拦截禁止强制放行">
+            偏执锁定
+          </button>
+        </div>
+
+        <label class="toggle-chip" title="自动终止残留 Claude 进程、关闭 Anthropic 活跃连接、切换安全白名单节点、刷新 DNS 并复检">
+          <input type="checkbox" id="chkAutoHeal" checked />
+          <span>自动修复</span>
+        </label>
+
+        <label class="toggle-chip" title="启动后常驻 Windows 系统托盘，持续监控节点、TUN 与出口 IP">
+          <input type="checkbox" id="chkSentinel" />
+          <span>持续哨兵</span>
+        </label>
+
+        <div id="sentinelPill" class="sentinel-pill hidden">
+          <span class="pulse-dot"></span>
+          <span>哨兵运行中</span>
+          <button id="btnQuickStopSentinel" class="mini-link">停止</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主操作区 -->
+    <section class="action-deck">
+      <button id="btnActionDesktop" class="action-card primary">
+        <div class="action-card-title">启动 Claude Desktop</div>
+        <div class="action-card-sub">自检 &rarr; 自动修复 &rarr; 启动桌面版（MSIX / 自定义路径）</div>
+      </button>
+      <button id="btnActionCode" class="action-card">
+        <div class="action-card-title">启动 Claude Code</div>
+        <div class="action-card-sub">自检 &rarr; 自动修复 &rarr; 注入干净隔离代理启动终端版</div>
+      </button>
+      <button id="btnActionCheckHeal" class="action-card">
+        <div class="action-card-title">仅自检与自动修复</div>
+        <div class="action-card-sub">执行全量检查与自动修复（不启动客户端）</div>
+      </button>
+      <button id="btnActionReadOnly" class="action-card subtle">
+        <div class="action-card-title">只读环境诊断</div>
+        <div class="action-card-sub">仅只读诊断，不终止进程或切节点</div>
+      </button>
+    </section>
+
+    <!-- 导航标签页 -->
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="overview">主面板</button>
+      <button class="tab-btn" data-tab="nodes">节点白名单</button>
+      <button class="tab-btn" data-tab="history">历史与哨兵</button>
+      <button class="tab-btn" data-tab="settings">策略与路径</button>
+    </nav>
+
+    <!-- 主滚动视口 -->
+    <main class="content">
+      <!-- 标签页 1：主面板 -->
+      <section id="tab-overview" class="tab-panel active">
+        <!-- 进度条（空闲时隐藏） -->
+        <div id="progressCard" class="progress-card hidden">
+          <div class="progress-row">
+            <span id="progressMsg">正在初始化启动前检查...</span>
+            <span id="progressPct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- 核心结论横幅 -->
+        <div id="verdictBanner" class="verdict-banner idle">
+          <div class="verdict-main">
+            <div class="verdict-badge" id="verdictBadge">就绪</div>
+            <div>
+              <h2 id="verdictTitle">准备就绪 — 选择上方模式开始启动前自检</h2>
+              <p id="verdictDesc">自动审计 Anthropic 真实出口 IP、多源纯净度、Mihomo 全域名分流、残留进程/连接、TUN/DNS/IPv6 卫生与时区一致性。</p>
+            </div>
+          </div>
+          <div class="verdict-actions" id="verdictActions"></div>
+        </div>
+
+        <!-- 关键遥测指标栏 -->
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-label">Anthropic 真实出口 IP</div>
+            <div class="metric-value mono" id="metricIp">—</div>
+            <div class="metric-sub" id="metricIpSub">待检测（claude.ai / api.anthropic.com）</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">多源纯净度评分</div>
+            <div class="metric-value" id="metricPurity">—</div>
+            <div class="metric-sub" id="metricPuritySub">IP-API / ipwho / ipinfo / ipquery / ipapi.is</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Mihomo 当前出站节点</div>
+            <div class="metric-value" id="metricNode">—</div>
+            <div class="metric-sub" id="metricNodeSub">规则组 &rarr; 实际叶子节点</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">TUN / 代理 / 残留</div>
+            <div class="metric-value" id="metricHygiene">—</div>
+            <div class="metric-sub" id="metricHygieneSub">TUN 网卡 / 7897 / 残留进程与连接</div>
+          </div>
+        </div>
+
+        <!-- 手动干预工具栏 -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <h3>手动干预工具箱</h3>
+            <span id="manualActionToast" class="inline-toast"></span>
+          </div>
+          <div class="manual-bar">
+            <div class="inline-switcher">
+              <select id="quickGroupSelect" title="Mihomo 手动选择策略组"></select>
+              <select id="quickNodeSelect" title="目标节点"></select>
+              <button id="btnQuickSwitch" class="btn secondary">切换节点并复检</button>
+            </div>
+            <div class="manual-buttons">
+              <button id="btnManualKill" class="btn danger-outline">终止残留 Claude 进程</button>
+              <button id="btnManualCloseConn" class="btn secondary">关闭 Anthropic 连接</button>
+              <button id="btnManualFlushDns" class="btn secondary">刷新 DNS 缓存</button>
+              <button id="btnManualLaunchCode" class="btn secondary" disabled title="请先完成环境检查后再以隔离干净代理环境变量启动 Claude Code">隔离代理启动 Claude Code</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 自动修复日志 -->
+        <div id="healLogCard" class="panel-card hidden">
+          <div class="panel-header">
+            <h3>自动修复审计日志</h3>
+            <span id="healLogBadge" class="pill"></span>
+          </div>
+          <div id="healStepsList" class="heal-steps"></div>
+        </div>
+
+        <!-- 全量检查清单 -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <h3>全量检查清单</h3>
+            <span id="checksSummary" class="muted">尚未运行检查</span>
+          </div>
+          <div id="checksList" class="checks-list">
+            <div class="empty-hint">点击上方操作按钮开始执行检查。</div>
+          </div>
+        </div>
+
+        <!-- 双列详情：分流审计表 + 多源 IP 情报 -->
+        <div class="two-col">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Anthropic 全域名分流审计</h3>
+              <span id="routingMeta" class="muted"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>域名</th>
+                    <th>匹配规则</th>
+                    <th>路由链 / 出站节点</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="routingTableBody">
+                  <tr><td colspan="4" class="empty-cell">暂无数据</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>多源 IP 情报交叉验证</h3>
+              <span id="ipIntelMeta" class="muted"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>情报源</th>
+                    <th>地区</th>
+                    <th>ASN / 运营商</th>
+                    <th>风险标记</th>
+                  </tr>
+                </thead>
+                <tbody id="ipSourcesBody">
+                  <tr><td colspan="4" class="empty-cell">暂无数据</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 标签页 2：实时节点与白名单选择器 -->
+      <section id="tab-nodes" class="tab-panel">
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h3>Mihomo 实时策略组与白名单节点选择器</h3>
+              <div class="muted" id="nodesEndpointInfo">直接从本机 Clash Verge / Mihomo 拉取，无需手动输入含表情符号的节点名。</div>
+            </div>
+            <div class="row-gap">
+              <span id="nodesToast" class="inline-toast"></span>
+              <label class="toggle-chip small">
+                <input type="checkbox" id="chkShowAllGroups" />
+                <span>显示全部策略组</span>
+              </label>
+              <button id="btnRefreshNodes" class="btn primary">刷新实时节点</button>
+            </div>
+          </div>
+
+          <div class="nodes-layout">
+            <div class="nodes-col">
+              <div class="col-title">1. 选择策略组（手动选择）</div>
+              <div id="groupsList" class="scroll-list">
+                <div class="empty-hint">点击「刷新实时节点」加载 Mihomo 策略组</div>
+              </div>
+            </div>
+
+            <div class="nodes-col wide">
+              <div class="col-title-row">
+                <span>2. 策略组内节点</span>
+                <input type="text" id="nodeSearchInput" class="search-input" placeholder="过滤节点名 / 国家 / 家宽..." />
+              </div>
+              <div id="groupNodesList" class="scroll-list">
+                <div class="empty-hint">请先在左侧选择一个策略组</div>
+              </div>
+            </div>
+
+            <div class="nodes-col">
+              <div class="col-title-row">
+                <span>3. 自动修复有序白名单</span>
+                <button id="btnSaveWhitelist" class="btn primary small">保存白名单</button>
+              </div>
+              <div class="muted small-note">自愈切节点顺序：先尝试「上次已验证安全节点」，再按此白名单从上到下依次尝试。</div>
+              <div id="whitelistList" class="scroll-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 标签页 3：历史记录与持续哨兵 -->
+      <section id="tab-history" class="tab-panel">
+        <div class="two-col">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>上次已验证安全快照</h3>
+              <button id="btnClearSnapshot" class="btn danger-outline small">重置基线</button>
+            </div>
+            <div id="snapshotBox" class="snapshot-box">暂无安全快照</div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>持续哨兵</h3>
+              <div class="row-gap">
+                <button id="btnStartSentinel" class="btn primary small">启动哨兵</button>
+                <button id="btnStartSentinelTray" class="btn secondary small">后台托盘守卫</button>
+                <button id="btnStopSentinel" class="btn danger-outline small">停止</button>
+              </div>
+            </div>
+            <div id="sentinelStatusBox" class="snapshot-box">状态：未运行</div>
+            <div id="sentinelAlertsList" class="heal-steps" style="margin-top: 10px;"></div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header">
+            <h3>审计历史记录</h3>
+            <button id="btnRefreshHistory" class="btn secondary small">刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>结论</th>
+                  <th>策略</th>
+                  <th>出口 IP</th>
+                  <th>国家 / ASN</th>
+                  <th>节点</th>
+                  <th>纯净度</th>
+                  <th>自愈</th>
+                </tr>
+              </thead>
+              <tbody id="historyTableBody">
+                <tr><td colspan="8" class="empty-cell">暂无历史记录</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 标签页 4：策略与路径设置 -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="settings-grid">
+          <div class="panel-card">
+            <h3>策略与风控阈值</h3>
+            <div class="form-grid">
+              <label>
+                <span>白名单国家代码（ISO 两字母，逗号分隔，偏执模式必填）</span>
+                <input type="text" id="cfgWhitelistedCountries" placeholder="JP,US,SG,GB,CA,DE,AU" />
+              </label>
+              <label>
+                <span>禁止/受限国家代码（逗号分隔）</span>
+                <input type="text" id="cfgRestrictedCountries" placeholder="CN,HK,MO,RU,BY,KP,IR" />
+              </label>
+              <label>
+                <span>锁定 ASN（可选，逗号分隔数字，如 64512）</span>
+                <input type="text" id="cfgPinnedAsns" placeholder="留空表示不限 ASN" />
+              </label>
+              <div class="form-row-2">
+                <label>
+                  <span>严格模式最低纯净度（0-100）</span>
+                  <input type="number" id="cfgStrictPurity" min="0" max="100" />
+                </label>
+                <label>
+                  <span>偏执模式最低纯净度（0-100）</span>
+                  <input type="number" id="cfgParanoidPurity" min="0" max="100" />
+                </label>
+              </div>
+              <div class="form-row-2">
+                <label>
+                  <span>哨兵轮询间隔（秒）</span>
+                  <input type="number" id="cfgSentinelInterval" min="5" max="3600" />
+                </label>
+                <label>
+                  <span>最大允许时钟漂移（秒）</span>
+                  <input type="number" id="cfgMaxClockDrift" min="1" max="600" />
+                </label>
+              </div>
+              <label class="checkbox-row">
+                <input type="checkbox" id="cfgParanoidIpDrift" />
+                <span>偏执模式：同 ASN/节点下 IP 变动也触发硬拦截</span>
+              </label>
+              <label class="checkbox-row">
+                <input type="checkbox" id="cfgParanoidTzBlock" />
+                <span>偏执模式：时区/语言不匹配升级为硬拦截</span>
+              </label>
+              <label class="checkbox-row">
+                <input type="checkbox" id="cfgSentinelAutoKill" />
+                <span>偏执模式哨兵检测到严重异常时自动终止 Claude 进程止损</span>
+              </label>
+              <label class="checkbox-row">
+                <input type="checkbox" id="cfgAutoDismiss" />
+                <span>启动成功且未开哨兵时，短暂展示后自动关闭窗口</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h3>客户端路径与 Claude Code 隔离环境</h3>
+            <div class="form-grid">
+              <label>
+                <span>Claude Desktop 应用标识（MSIX AUMID）</span>
+                <input type="text" id="cfgDesktopAumid" placeholder="Claude_pzs8sxrjxfjjc!Claude" />
+              </label>
+              <label>
+                <span>Claude Desktop 自定义可执行文件路径（可选）</span>
+                <input type="text" id="cfgDesktopCustomPath" placeholder="留空则自动探测 MSIX / 默认安装" />
+              </label>
+              <label>
+                <span>Claude Code 自定义可执行文件路径（可选）</span>
+                <input type="text" id="cfgCodeCustomPath" placeholder="留空则自动探测 .local\bin\claude.exe / PATH" />
+              </label>
+              <label>
+                <span>Claude Code 默认工作目录</span>
+                <input type="text" id="cfgCodeWorkdir" placeholder="例如 D:\Projects（留空使用当前目录）" />
+              </label>
+              <label>
+                <span>Claude Code 透传参数（空格分隔）</span>
+                <input type="text" id="cfgCodeArgs" placeholder="例如 --verbose" />
+              </label>
+              <label class="checkbox-row">
+                <input type="checkbox" id="cfgCodeInjectProxy" />
+                <span>启动 Claude Code 时仅为子进程注入干净代理变量（不污染全局环境变量）</span>
+              </label>
+              <label class="checkbox-row">
+                <input type="checkbox" id="cfgCodeStripBadEnv" />
+                <span>启动 Claude Code 时自动剥离子进程内的第三方中转 ANTHROPIC_BASE_URL</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h3>可选升级 IP 情报密钥槽位（默认零密钥即可运行）</h3>
+            <div class="form-grid">
+              <label>
+                <span>IPQualityScore (IPQS) 密钥</span>
+                <input type="password" id="cfgKeyIpqs" placeholder="可选：填入后启用 IPQS 欺诈分与 VPN 深度检测" />
+              </label>
+              <label>
+                <span>AbuseIPDB 密钥</span>
+                <input type="password" id="cfgKeyAbuse" placeholder="可选：填入后启用 AbuseIPDB 滥用置信度查询" />
+              </label>
+              <label>
+                <span>ipinfo.io 令牌</span>
+                <input type="password" id="cfgKeyIpinfo" placeholder="可选：填入后提升配额与隐私字段" />
+              </label>
+              <label>
+                <span>ipapi.is 密钥</span>
+                <input type="password" id="cfgKeyIpapi" placeholder="可选：填入后解锁完整机房、VPN 与滥用标记字段" />
+              </label>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h3>Clash Verge / Mihomo 高级覆盖（通常留空自动发现）</h3>
+            <div class="form-grid">
+              <label>
+                <span>Clash Verge 配置目录</span>
+                <input type="text" id="cfgClashDir" placeholder="默认 %APPDATA%\io.github.clash-verge-rev.clash-verge-rev" />
+              </label>
+              <label>
+                <span>Mihomo 控制器覆盖（命名管道或主机:端口）</span>
+                <input type="text" id="cfgMihomoEndpoint" placeholder="留空自动发现 \\.\pipe\verge-mihomo-* 或 HTTP 接口" />
+              </label>
+              <label>
+                <span>Mihomo 密钥覆盖</span>
+                <input type="password" id="cfgMihomoSecret" placeholder="留空自动从 clash-verge.yaml 读取" />
+              </label>
+              <label>
+                <span>混合代理端口覆盖（默认自动读取 7897）</span>
+                <input type="number" id="cfgMixedPort" placeholder="7897" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-footer">
+          <span id="settingsToast" class="inline-toast"></span>
+          <button id="btnSaveSettings" class="btn primary">保存全部设置</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 通用弹窗：安装指引与风险确认 -->
+  <div id="modalOverlay" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modalTitle">提示</h3>
+        <button id="btnModalClose" class="mini-link">✕</button>
+      </div>
+      <pre id="modalBody" class="modal-body"></pre>
+      <div class="modal-footer" id="modalFooter">
+        <button id="btnModalOk" class="btn primary">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
